@@ -25,6 +25,44 @@ uint8_t peerAddress = 0x0;
 
 bool HDLCPeerConnected = false;
 
+#define DFSI_MOT_START_STOP       0x00U
+#define DFSI_LDU1_VOICE1          0x62U
+#define DFSI_LDU2_VOICE18         0x73U
+#define DFSI_MOT_TDULC            0x74U
+#define DFSI_MOT_ICW_PARM_PAYLOAD 0x0CU
+#define DFSI_MOT_ICW_PARM_STOP    0x25U
+#define DFSI_MOT_PAYLOAD_VOICE    0x0BU
+
+static bool p25RxStreamActive = false;
+
+static void updateP25RxStreamState(const uint8_t *data, uint8_t len)
+{
+    if (len == 0U)
+    {
+        return;
+    }
+
+    if (data[0U] >= DFSI_LDU1_VOICE1 && data[0U] <= DFSI_LDU2_VOICE18)
+    {
+        p25RxStreamActive = true;
+    }
+    else if (data[0U] == DFSI_MOT_TDULC)
+    {
+        p25RxStreamActive = false;
+    }
+    else if (data[0U] == DFSI_MOT_START_STOP && len >= 5U && data[4U] == DFSI_MOT_PAYLOAD_VOICE)
+    {
+        if (data[3U] == DFSI_MOT_ICW_PARM_PAYLOAD)
+        {
+            p25RxStreamActive = true;
+        }
+        else if (data[3U] == DFSI_MOT_ICW_PARM_STOP)
+        {
+            p25RxStreamActive = false;
+        }
+    }
+}
+
 /**
  * @brief Calculate FCS for data array
  * @param *data pointer to data array
@@ -52,6 +90,14 @@ uint16_t crc16(const uint8_t *data, uint8_t len)
 
 void HdlcReset()
 {
+    if (p25RxStreamActive)
+    {
+        log_warn("Active P25 RX stream lost, notifying host");
+        VCPWriteP25Lost();
+        VCPWriteDebug1("Active P25 RX stream lost, notifying host");
+        p25RxStreamActive = false;
+    }
+
     if (HDLCPeerConnected)
     {
         HDLCPeerConnected = false;
@@ -231,6 +277,12 @@ void HDLCSendUI(uint8_t *msgData, uint8_t len)
 */
 bool HDLCCheckFCS(uint8_t *msg, uint8_t len)
 {
+    if (len < 2U)
+    {
+        log_error("HDLC frame too short for FCS: %d bytes", len);
+        return false;
+    }
+
     // Get received FCS from last two bytes of message
     uint16_t msg_fcs = (msg[len-1]<<8) | msg[len-2];
     // Calculate FCS for all bytes except the last two
@@ -375,6 +427,11 @@ uint8_t HDLCParseMsg(uint8_t* rawMsg, uint8_t rawLen)
         log_trace("Escaped %d bytes to new %d-byte message:%s", rawLen - len, len, hexStrBuf);
     }
     #endif
+    if (len < 4U)
+    {
+        log_error("HDLC frame too short: %d bytes", len);
+        return 1;
+    }
     // Get parameters
     uint8_t msg_addr = msg[0];
     uint8_t msg_ctrl = msg[1];
@@ -433,7 +490,10 @@ uint8_t HDLCParseMsg(uint8_t* rawMsg, uint8_t rawLen)
             log_info("Got UI frame (len: %d)", data_len);
             hdlcLastRx = HAL_GetTick();
             // Write frame to VCP
-            VCPWriteP25Frame(msg + 2U, data_len);
+            if (VCPWriteP25Frame(msg + 2U, data_len))
+            {
+                updateP25RxStreamState(msg + 2U, data_len);
+            }
             break;
         default:
             log_warn("Unhandled HDLC control type %02X", msg_ctrl);
