@@ -231,6 +231,12 @@ void HDLCSendUI(uint8_t *msgData, uint8_t len)
 */
 bool HDLCCheckFCS(uint8_t *msg, uint8_t len)
 {
+    if (len < 2U)
+    {
+        log_error("HDLC frame too short for FCS: %d bytes", len);
+        return false;
+    }
+
     // Get received FCS from last two bytes of message
     uint16_t msg_fcs = (msg[len-1]<<8) | msg[len-2];
     // Calculate FCS for all bytes except the last two
@@ -375,6 +381,11 @@ uint8_t HDLCParseMsg(uint8_t* rawMsg, uint8_t rawLen)
         log_trace("Escaped %d bytes to new %d-byte message:%s", rawLen - len, len, hexStrBuf);
     }
     #endif
+    if (len < 4U)
+    {
+        log_error("HDLC frame too short: %d bytes", len);
+        return 1;
+    }
     // Get parameters
     uint8_t msg_addr = msg[0];
     uint8_t msg_ctrl = msg[1];
