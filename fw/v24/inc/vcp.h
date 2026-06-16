@@ -107,7 +107,6 @@ bool VCPWrite(uint8_t *data, uint16_t len);
 bool VCPWriteAck(uint8_t cmd);
 bool VCPWriteNak(uint8_t cmd, uint8_t err);
 bool VCPWriteP25Frame(const uint8_t *data, uint16_t len);
-bool VCPWriteP25Lost();
 
 void sendVersion();
 void sendStatus();
