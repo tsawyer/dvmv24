@@ -692,6 +692,21 @@ bool VCPWriteP25Frame(const uint8_t *data, uint16_t len)
 }
 
 /**
+ * @brief Notify the host that the active P25 receive stream was lost
+ *
+ * @return true on success, false on error (buffer full, etc)
+ */
+bool VCPWriteP25Lost()
+{
+    uint8_t buffer[3U];
+    buffer[0U] = DVM_SHORT_FRAME_START;
+    buffer[1U] = 3U;
+    buffer[2U] = CMD_P25_LOST;
+
+    return VCPWrite(buffer, 3U);
+}
+
+/**
  * @brief Send the V24 board version and UID over the VCP
  * 
  * Stolen from the DVM modem firmware
