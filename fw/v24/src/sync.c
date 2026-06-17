@@ -265,6 +265,13 @@ void RxMessageCallback()
         {
             if (rxMsgStarted)
             {
+                if (rxCurPos >= sizeof(rxCurMsg))
+                {
+                    log_error("RX HDLC frame exceeded buffer (%d bytes), dropping sync", rxCurPos);
+                    VCPWriteDebug2("RX HDLC frame exceeded buffer", rxCurPos);
+                    SyncReset();
+                    return;
+                }
                 rxCurMsg[rxCurPos] = newByte;
                 rxCurPos++;
             }

@@ -93,7 +93,7 @@ uint8_t HDLCGetEscapesReq(uint8_t *msg, uint8_t len);
 uint8_t HDLCEscape(uint8_t *out, uint8_t *msg, uint8_t len);
 uint8_t HDLCUnescape(uint8_t *out, uint8_t *msg, uint8_t len);
 
-uint8_t HDLCParseMsg(uint8_t* msg, uint8_t len);
+uint8_t HDLCParseMsg(uint8_t* msg, uint16_t len);
 
 #ifdef __cplusplus
 }

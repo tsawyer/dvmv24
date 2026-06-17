@@ -131,6 +131,12 @@ void hdlcFrameSpace()
 */
 void hdlcEncodeAndSendFrame(const uint8_t *data, const uint8_t len)
 {
+    if (len > HDLC_MAX_FRAME_SIZE_BYTES - 2U)
+    {
+        log_error("HDLC frame too large before FCS: %d bytes", len);
+        return;
+    }
+
     // Calculate FCS of message
     uint16_t fcs = crc16(data, len);
     // Append
@@ -148,20 +154,47 @@ void hdlcEncodeAndSendFrame(const uint8_t *data, const uint8_t len)
     uint8_t escapes = HDLCGetEscapesReq(frame, len + 2);
     if (escapes)
     {
-        uint8_t escFrame[HDLC_MAX_FRAME_SIZE_BYTES];
-        if (HDLCEscape(escFrame, frame, len + 2) != escapes)
+        uint16_t escLen = len + 2U + escapes;
+        if (escLen > SYNC_TX_BUF_LEN)
         {
-            log_error("Didn't escape the bytes we expected!");
+            log_error("Escaped HDLC frame too large: %d bytes", escLen);
+            return;
         }
-        else
+
+        uint8_t escaped = 0U;
+        bool sent = true;
+        for (uint8_t i = 0U; i < len + 2U; i++)
         {
-            // Add the message and a trailing 7E
-            if (SyncAddTxBytes(escFrame, len + 2 + escapes))
+            if (frame[i] == 0x7E)
             {
-                txTotalFrames++;
-                hdlcFrameSpace();
+                sent = SyncAddTxByte(HDLC_ESCAPE_CODE) && SyncAddTxByte(HDLC_ESCAPE_7E);
+                escaped++;
+            }
+            else if (frame[i] == 0x7D)
+            {
+                sent = SyncAddTxByte(HDLC_ESCAPE_CODE) && SyncAddTxByte(HDLC_ESCAPE_7D);
+                escaped++;
+            }
+            else
+            {
+                sent = SyncAddTxByte(frame[i]);
+            }
+
+            if (!sent)
+            {
+                log_error("Sync TX buffer ran out of space sending escaped HDLC frame");
+                return;
             }
         }
+
+        if (escaped != escapes)
+        {
+            log_error("Didn't escape the bytes we expected!");
+            return;
+        }
+
+        txTotalFrames++;
+        hdlcFrameSpace();
     }
     else
     {
@@ -211,6 +244,12 @@ void HDLCSendRR()
 
 void HDLCSendUI(uint8_t *msgData, uint8_t len)
 {
+    if (len > HDLC_MAX_FRAME_SIZE_BYTES - 4U)
+    {
+        log_error("UI payload too large for HDLC frame: %d bytes", len);
+        return;
+    }
+
     // We need 2 extra bytes for address and control
     uint8_t data[HDLC_MAX_FRAME_SIZE_BYTES];
     data[0] = peerAddress;
@@ -357,7 +396,7 @@ uint8_t HDLCUnescape(uint8_t *out, uint8_t *msg, uint8_t len)
  * 
  * @returns 1 on error, 0 on success
 */
-uint8_t HDLCParseMsg(uint8_t* rawMsg, uint8_t rawLen)
+uint8_t HDLCParseMsg(uint8_t* rawMsg, uint16_t rawLen)
 {
     // Debug print hex buffer
     #ifdef TRACE_HDLC
@@ -366,6 +405,13 @@ uint8_t HDLCParseMsg(uint8_t* rawMsg, uint8_t rawLen)
 
     // Incremenet total frames processed
     rxTotalFrames++;
+
+    if (rawLen > HDLC_MAX_FRAME_SIZE_BYTES)
+    {
+        log_error("Raw HDLC frame too large: %d bytes", rawLen);
+        return 1;
+    }
+
     // Log print
     #ifdef TRACE_HDLC
     printHexArray((char*)hexStrBuf, rawMsg, rawLen);
@@ -373,7 +419,8 @@ uint8_t HDLCParseMsg(uint8_t* rawMsg, uint8_t rawLen)
     #endif
     // Escape
     uint8_t msg[HDLC_MAX_FRAME_SIZE_BYTES];
-    uint8_t len = rawLen - HDLCUnescape(msg, rawMsg, rawLen);
+    uint8_t unescapes = HDLCUnescape(msg, rawMsg, rawLen);
+    uint8_t len = rawLen - unescapes;
     #ifdef TRACE_HDLC
     if (len != rawLen)
     {

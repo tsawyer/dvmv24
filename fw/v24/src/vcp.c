@@ -326,8 +326,9 @@ void VCPRxCallback()
             // Make sure message length is valid
             if (vcpRxMsgLength > VCP_MAX_MSG_LENGTH_BYTES)
             {
-                log_error("Message length %d is longer than supported!", VCP_MAX_MSG_LENGTH_BYTES);
+                log_error("Message length %d is longer than supported!", vcpRxMsgLength);
                 vcpRxReset();
+                continue;
             }
             // Add any other bytes to the buffer
             vcpRxMsg[vcpRxMsgPosition] = c;
@@ -509,8 +510,8 @@ void VCPTxCallback()
     usartTxStart = HAL_GetTick();
     #endif
 
-    // Write any bytes in the VCP TX queue
-    while (vcpTxFifo.size > 0)
+    // Write as much of the VCP TX queue as fits in the transmit buffer.
+    while (vcpTxFifo.size > 0 && txPos < VCP_MAX_MSG_LENGTH_BYTES)
     {
         // Read a byte
         uint8_t c;
@@ -608,6 +609,13 @@ bool VCPWrite(uint8_t *data, uint16_t len)
     }
     #endif
 
+    int txFree = vcpTxFifo.maxlen - vcpTxFifo.size - 1;
+    if (txFree < 0 || len > (uint16_t)txFree)
+    {
+        log_error("VCP TX FIFO does not have room for %d bytes", len);
+        return false;
+    }
+
     // Add to TX fifo
     for (int i = 0; i < len; i++)
     {
@@ -670,6 +678,12 @@ bool VCPWriteNak(uint8_t cmd, uint8_t err)
 */
 bool VCPWriteP25Frame(const uint8_t *data, uint16_t len)
 {
+    if (len > VCP_MAX_MSG_LENGTH_BYTES - 4U)
+    {
+        log_error("P25 frame too large for VCP: %d bytes", len);
+        return false;
+    }
+
     // Start byte, length byte, cmd byte, and a 0x00 pad to maintain dvm compliance
     uint8_t buffer[VCP_MAX_MSG_LENGTH_BYTES];
     buffer[0] = DVM_SHORT_FRAME_START;
